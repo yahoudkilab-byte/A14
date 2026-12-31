@@ -76,6 +76,14 @@ jobs:
           fi
           echo "GRADLE_BIN=$GRADLE_BIN" >> "$GITHUB_ENV"
 
+      - name: Fix missing launcher icon reference
+        run: |
+          MANIFEST="app/src/main/AndroidManifest.xml"
+          if [ -f "$MANIFEST" ]; then
+            sed -i 's|@mipmap/ic_launcher|@android:drawable/sym_def_app_icon|g' "$MANIFEST"
+            sed -i 's|@mipmap/ic_launcher_round|@android:drawable/sym_def_app_icon|g' "$MANIFEST"
+          fi
+
       - name: Build APK
         run: |
           "$GRADLE_BIN" clean assembleDebug --no-daemon --stacktrace
