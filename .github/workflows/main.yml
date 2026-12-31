@@ -22,36 +22,48 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Extract Android Project
+        run: |
+          if [ ! -f meferes-launcher.zip ]; then
+            echo "::error::meferes-launcher.zip not found"
+            exit 1
+          fi
+          unzip -oq meferes-launcher.zip -d .
+          rm -f local.properties
+          test -f settings.gradle.kts || { echo "::error::settings.gradle.kts missing after extraction"; exit 1; }
+          test -f app/build.gradle.kts || { echo "::error::app/build.gradle.kts missing after extraction"; exit 1; }
+          test -f gradle/wrapper/gradle-wrapper.properties || { echo "::error::Gradle wrapper properties missing"; exit 1; }
+
       - name: Setup Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Locate Android Project
-        id: project
+      - name: Install Gradle Distribution
         run: |
-          WRAPPER=$(find . -maxdepth 6 -name gradlew -type f -print -quit)
-          if [ -z "$WRAPPER" ]; then
-            echo "::error::Gradle wrapper not found"
+          DIST_URL=$(grep '^distributionUrl=' gradle/wrapper/gradle-wrapper.properties | cut -d= -f2- | sed 's/\\:/\:/g')
+          if [ -z "$DIST_URL" ]; then
+            echo "::error::distributionUrl missing from gradle-wrapper.properties"
             exit 1
           fi
-          DIR=$(dirname "$WRAPPER")
-          echo "project_dir=$DIR" >> "$GITHUB_OUTPUT"
-          if [ ! -f "$DIR/gradle/wrapper/gradle-wrapper.properties" ]; then
-            echo "::error::gradle-wrapper.properties not found beside gradlew"
+          DIST_FILE="$RUNNER_TEMP/${DIST_URL##*/}"
+          curl --fail --location --retry 3 "$DIST_URL" --output "$DIST_FILE"
+          mkdir -p "$RUNNER_TEMP/gradle-dist"
+          unzip -q "$DIST_FILE" -d "$RUNNER_TEMP/gradle-dist"
+          GRADLE_BIN=$(find "$RUNNER_TEMP/gradle-dist" -type f -path '*/bin/gradle' -print -quit)
+          if [ -z "$GRADLE_BIN" ]; then
+            echo "::error::Gradle executable was not found in downloaded distribution"
             exit 1
           fi
+          echo "GRADLE_BIN=$GRADLE_BIN" >> "$GITHUB_ENV"
 
       - name: Build APK
-        working-directory: ${{ steps.project.outputs.project_dir }}
         run: |
-          chmod +x gradlew
-          ./gradlew clean assembleDebug --no-daemon --stacktrace
+          "$GRADLE_BIN" clean assembleDebug --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
